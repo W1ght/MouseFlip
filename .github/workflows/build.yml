@@ -1,0 +1,42 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test
+
+      - name: Build universal app
+        env:
+          SWIFT_BUILD_FLAGS: -c release --arch arm64 --arch x86_64
+          APP_BUILD: ${{ github.run_number }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export APP_VERSION="${GITHUB_REF_NAME#v}"; fi
+          ./script/build_and_run.sh --build-only
+          lipo -info dist/MouseFlip.app/Contents/MacOS/MouseFlip
+          codesign --verify --verbose dist/MouseFlip.app
+          ditto -c -k --keepParent dist/MouseFlip.app dist/MouseFlip.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MouseFlip
+          path: dist/MouseFlip.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/MouseFlip.zip --title "MouseFlip $GITHUB_REF_NAME" --generate-notes
